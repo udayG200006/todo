@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: todos
+    // Document ID: auto-generated
+    // Fields:
+    //   - text: string (required, 1-500 chars) - The task content
+    //   - completed: boolean (required) - Task status
+    //   - createdAt: number (required) - Creation timestamp
+    //   - uid: string (required, matches auth.uid) - Owner ID
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidTodo(data) {
+      return data.keys().hasAll(['text', 'completed', 'createdAt', 'uid']) &&
+             data.keys().hasOnly(['text', 'completed', 'createdAt', 'uid']) &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 500 &&
+             data.completed is bool &&
+             data.createdAt is number &&
+             data.uid is string && data.uid == request.auth.uid;
+    }
+
+    match /todos/{todoId} {
+      allow read: if isOwner(resource.data.uid);
+      allow create: if isAuthenticated() && isValidTodo(request.resource.data);
+      allow update: if isOwner(resource.data.uid) && 
+                      isValidTodo(request.resource.data) &&
+                      request.resource.data.uid == resource.data.uid &&
+                      request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(resource.data.uid);
+    }
+
+    match /users/{userId} {
+      function isAdmin() {
+        return isAuthenticated() &&
+          (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+            (request.auth.token.email == "gujjariuday2006@gmail.com" && request.auth.token.email_verified == true));
+      }
+      allow read, write: if isAdmin();
+    }
+  }
+}
